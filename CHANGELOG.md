@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.21-alpha.2
+## 0.9.21-alpha.2 (unreleased)
 
 ### Dependencies
 
@@ -9,6 +9,8 @@
 - ⏩ upgrade k8s.io/apiextensions-apiserver to v0.37.4
 - ⏩ upgrade k8s.io/apimachinery to v0.37.4
 - ⏩ upgrade k8s.io/client-go to v0.37.4
+- ⏩ upgrade Go build image to golang 1.27-alpine3.25 in Dockerfile
+- ⏩ upgrade Alpine base image to 3.25
 
 ## 0.9.21-alpha.1
 
