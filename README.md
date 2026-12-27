@@ -10,7 +10,7 @@
 
 # cert-manager-webhook-ovh
 
-![Version: 0.9.21-alpha.0](https://img.shields.io/badge/Version-0.9.21--alpha.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.9.21-alpha.0](https://img.shields.io/badge/AppVersion-0.9.21--alpha.0-informational?style=flat-square)
+![Version: 0.9.21-alpha.1](https://img.shields.io/badge/Version-0.9.21--alpha.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.9.21-alpha.1](https://img.shields.io/badge/AppVersion-0.9.21--alpha.1-informational?style=flat-square)
 
 ![OVH Webhook for Cert Manager](https://raw.githubusercontent.com/aureq/cert-manager-webhook-ovh/main/assets/images/cert-manager-webhook-ovh.svg "OVH Webhook for Cert Manager")
 
@@ -53,6 +53,7 @@ Obtaining API keys from your OVH account (in which your DNS zones are hosted) wi
       - `PUT /domain/zone/*`
       - `POST /domain/zone/*`
       - `DELETE /domain/zone/*`
+      - `GET /domain/zone` (only needed when `resolutionMethod` is `apiOnly` or `apiThenDns`, see [DNS zone resolution](#dns-zone-resolution))
     - Restrict IPs: Leave blank or restrict as you need.
 
 Take note of the `ApplicationKey`, `ApplicationSecret` and `ConsumerKey` and save them in a **secure** location.
@@ -61,7 +62,7 @@ Take note of the `ApplicationKey`, `ApplicationSecret` and `ConsumerKey` and sav
 
 In order to use OVH IAM, you need to generate a OAuth2 Client, create a policy and link the policy to the client.
 
-The following instructions are based on the [official documentation](https://help.ovhcloud.com/csm/en-manage-service-account?id=kb_article_view&sysparm_article=KB0059343).
+The following instructions are based on the [official documentation](https://docs.ovhcloud.com/en/guides/manage-and-operate/api/manage-service-account).
 
 With the OVHcloud API:
 
@@ -122,11 +123,11 @@ Now, you can create the policy to grant permissions on your domain to your servi
 
 With the OVHcloud API:
 
-1. In the top left corner, select `v2` and then select `/iam` API
+1. In the top left corner, select `v2 (Revision 2025-01)` (or above) and then select `/iam` API
 2. Search for `POST /iam/policy` [↗️](https://api.ovh.com/console/?section=%2Fiam&branch=v2#post-/iam/policy)
 3. Create a new IAM policy with the following request body. Adjust the `urn` to restrict the policy to one or more specifc domains and click `Execute`.
 
-    ```json
+    ```jsonc
     {
       "description": "Allow cert-manager of create and manage DNS records",
       "identities": [
@@ -152,13 +153,13 @@ With the OVHcloud API:
           }
         ]
       },
-      "resources": [
-        {
-            "urn": "urn:v1:eu:resource:dnsZone:*", // ⚠️ all domains
-            "urn": "urn:v1:eu:resource:dnsZone:example.net", // restrict the policy to "example.net"
-            "urn": "urn:v1:eu:resource:dnsZone:example2.net", // restrict the policy to "example2.net"
-        }
-      ]
+      "resources": [{
+        "urn": "urn:v1:eu:resource:dnsZone:*", // ⚠️ all domains - required when "resolutionMethod" is set to "apiOnly" or "apiThenDns"
+      },{
+        "urn": "urn:v1:eu:resource:dnsZone:example.net", // restrict the policy to "example.net"
+      },{
+        "urn": "urn:v1:eu:resource:dnsZone:example2.net", // restrict the policy to "example2.net"
+      }]
     }
     ```
 
@@ -206,8 +207,8 @@ The documentation below is automatically generated from the `values.yaml` file.
 | certManager | object | `{"namespace":"cert-manager","serviceAccountName":"cert-manager"}` | The values below should match your cert-manager deployment. If not, you will get permissions errors. |
 | certManager.namespace | string | `"cert-manager"` | namespace in which your cert-manager is deployed (default: cert-manager) |
 | certManager.serviceAccountName | string | `"cert-manager"` | cert-manager serverAccount name (default: cert-manager) |
-| issuers | list | `[{"acmeServerUrl":"https://acme-v02.api.letsencrypt.org/directory","cnameStrategy":"","create":false,"disableAccountKeyGeneration":false,"email":"acme@example.net","externalAccountBinding":{"enabled":false,"keyID":"","keySecretRef":{"key":"","name":""}},"kind":"ClusterIssuer","name":"le-prod","namespace":"default","ovhAuthentication":{"applicationConsumerKey":"","applicationKey":"","applicationSecret":"","oauth2ClientID":"","oauth2ClientSecret":""},"ovhAuthenticationMethod":"application","ovhAuthenticationRef":{"applicationConsumerKeyRef":{"key":"applicationConsumerKey","name":""},"applicationKeyRef":{"key":"applicationKey","name":""},"applicationSecretRef":{"key":"applicationSecret","name":""},"oauth2ClientIDRef":{"key":"oauth2ClientID","name":""},"oauth2ClientSecretRef":{"key":"oauth2ClientSecret","name":""}},"ovhEndpointName":"ovh-eu","preferredChain":"","profile":""}]` | One or more issuers to create |
-| issuers[0] | object | `{"acmeServerUrl":"https://acme-v02.api.letsencrypt.org/directory","cnameStrategy":"","create":false,"disableAccountKeyGeneration":false,"email":"acme@example.net","externalAccountBinding":{"enabled":false,"keyID":"","keySecretRef":{"key":"","name":""}},"kind":"ClusterIssuer","name":"le-prod","namespace":"default","ovhAuthentication":{"applicationConsumerKey":"","applicationKey":"","applicationSecret":"","oauth2ClientID":"","oauth2ClientSecret":""},"ovhAuthenticationMethod":"application","ovhAuthenticationRef":{"applicationConsumerKeyRef":{"key":"applicationConsumerKey","name":""},"applicationKeyRef":{"key":"applicationKey","name":""},"applicationSecretRef":{"key":"applicationSecret","name":""},"oauth2ClientIDRef":{"key":"oauth2ClientID","name":""},"oauth2ClientSecretRef":{"key":"oauth2ClientSecret","name":""}},"ovhEndpointName":"ovh-eu","preferredChain":"","profile":""}` | Name of this issuer |
+| issuers | list | `[{"acmeServerUrl":"https://acme-v02.api.letsencrypt.org/directory","cnameStrategy":"","create":false,"disableAccountKeyGeneration":false,"email":"acme@example.net","externalAccountBinding":{"enabled":false,"keyID":"","keySecretRef":{"key":"","name":""}},"kind":"ClusterIssuer","name":"le-prod","namespace":"default","ovhAuthentication":{"applicationConsumerKey":"","applicationKey":"","applicationSecret":"","oauth2ClientID":"","oauth2ClientSecret":""},"ovhAuthenticationMethod":"application","ovhAuthenticationRef":{"applicationConsumerKeyRef":{"key":"applicationConsumerKey","name":""},"applicationKeyRef":{"key":"applicationKey","name":""},"applicationSecretRef":{"key":"applicationSecret","name":""},"oauth2ClientIDRef":{"key":"oauth2ClientID","name":""},"oauth2ClientSecretRef":{"key":"oauth2ClientSecret","name":""}},"ovhEndpointName":"ovh-eu","preferredChain":"","profile":"","resolutionMethod":"dnsOnly"}]` | One or more issuers to create |
+| issuers[0] | object | `{"acmeServerUrl":"https://acme-v02.api.letsencrypt.org/directory","cnameStrategy":"","create":false,"disableAccountKeyGeneration":false,"email":"acme@example.net","externalAccountBinding":{"enabled":false,"keyID":"","keySecretRef":{"key":"","name":""}},"kind":"ClusterIssuer","name":"le-prod","namespace":"default","ovhAuthentication":{"applicationConsumerKey":"","applicationKey":"","applicationSecret":"","oauth2ClientID":"","oauth2ClientSecret":""},"ovhAuthenticationMethod":"application","ovhAuthenticationRef":{"applicationConsumerKeyRef":{"key":"applicationConsumerKey","name":""},"applicationKeyRef":{"key":"applicationKey","name":""},"applicationSecretRef":{"key":"applicationSecret","name":""},"oauth2ClientIDRef":{"key":"oauth2ClientID","name":""},"oauth2ClientSecretRef":{"key":"oauth2ClientSecret","name":""}},"ovhEndpointName":"ovh-eu","preferredChain":"","profile":"","resolutionMethod":"dnsOnly"}` | Name of this issuer |
 | issuers[0].create | bool | `false` | When true this issuer is created. |
 | issuers[0].kind | string | `"ClusterIssuer"` | The type of issuer to create. It can either be `ClusterIssuer` or `Issuer`. If `Issuer` is specified, then the `namespace` is also required. See https://cert-manager.io/docs/concepts/issuer/ for more information. |
 | issuers[0].namespace | string | `"default"` | If `kind` is `Issuer`, then indicate the namespace in which this issuer should be deployed into. |
@@ -223,6 +224,7 @@ The documentation below is automatically generated from the `values.yaml` file.
 | issuers[0].externalAccountBinding.keySecretRef.name | string | `""` | Name of the Kubernetes secret containing the EAB HMAC key. |
 | issuers[0].externalAccountBinding.keySecretRef.key | string | `""` | The key name in the secret above that holds the actual EAB HMAC key value. |
 | issuers[0].ovhEndpointName | string | `"ovh-eu"` | The endpoint name of the OVH API. It must be one of the following: `ovh-eu`, `ovh-ca`, `kimsufi-eu`, `kimsufi-ca`, `soyoustart-eu`, `soyoustart-ca`, `runabove-ca`. See https://docs.certifytheweb.com/docs/dns/providers/ovh/ for more information. |
+| issuers[0].resolutionMethod | string | `"dnsOnly"` | How the webhook finds the OVH DNS zone that holds the challenge record. 3 options: - `dnsOnly` (default): use the zone cert-manager resolved using the `SOA` record. When that answer is wrong or missing, the challenge fails. - `apiOnly`: query the `GET /domain/zone` endpoint on the OVH API, then use the longest zone of your account that matches the challenge name. When the API gives no matching zone, the challenge fails. - `apiThenDns`: call the OVH API first and if that fails or didn't find a matching zone, then use the zone cert-manager resolved instead. Defaults to `dnsOnly` when unspecified. `apiOnly` and `apiThenDns` need credentials allowed to read the DNS zone list, see the chart documentation. |
 | issuers[0].ovhAuthenticationMethod | string | `"application"` | Define how the webhook should authenticate with the OVH API. It can be either `application` or `oauth2`. When `ovhAuthenticationMethod` is `application`, then use:   - `ovhAuthentication.applicationKey`, `ovhAuthentication.applicationSecret`, and `ovhAuthentication.applicationConsumerKey`   or   - `ovhAuthenticationRef.applicationKeyRef`, `ovhAuthenticationRef.applicationSecretRef` and `ovhAuthenticationRef.applicationConsumerKeyRef`.  When `ovhAuthenticationMethod` is `oauth2`, then use:   - `ovhAuthentication.oauth2ClientID` and `ovhAuthentication.oauth2ClientSecret`   or   - `ovhAuthenticationRef.oauth2ClientIDRef` and `ovhAuthenticationRef.oauth2ClientSecretRef`. |
 | issuers[0].ovhAuthentication | object | `{"applicationConsumerKey":"","applicationKey":"","applicationSecret":"","oauth2ClientID":"","oauth2ClientSecret":""}` | Define your credentials below and the chart will create the necessary secret for you. If `ovhAuthenticationMethod` is `application`, then provide:   - `applicationKey`, `applicationSecret`, and `applicationConsumerKey` If `ovhAuthenticationMethod` is `oauth2`, then provide:   - `oauth2ClientID` and `oauth2ClientSecret` |
 | issuers[0].ovhAuthentication.oauth2ClientID | string | `""` | The OVH OAuth 2 client ID. Leave empty if you are using an existing secret. |
@@ -317,6 +319,27 @@ data:
   applicationConsumerKey: YUNvbnN1bWVyS2V5          # aConsumerKey
 ```
 
+### DNS zone resolution
+
+Before the webhook can create the `TXT` record for the `DNS01` challenge, it needs the correct OVH DNS zone for that domain. Set `resolutionMethod` on a given issuer to indicate how the zone is resolved.
+
+- `dnsOnly` (default): use the zone cert-manager resolved using the `SOA` record. When that answer is wrong or missing, the challenge fails.
+- `apiOnly`: query the `GET /domain/zone` endpoint on the OVH API, then use the longest zone of your account that matches the challenge name. When the API gives no matching zone, the challenge fails.
+- `apiThenDns`: call the OVH API first and if that fails or didn't find a matching zone, then use the zone cert-manager resolved instead.
+
+When you leave `resolutionMethod` unset, the chart renders `dnsOnly`, as in the releases before this option.
+
+```yaml
+issuers:
+  - name: letsencrypt-prod
+    # ...
+    resolutionMethod: apiThenDns
+```
+
+For the API resolution to work correctly, your credentials must have the necessary permissions to list the DNS zones in your OVH account. Grant `GET /domain/zone` to your credentials, in addition to the `GET /domain/zone/*` rule. When the webhook logs `OVH API call failed: GET /domain/zone` with an HTTP 403 error, it indicates that the required permission is missing.
+
+Similarly with OAuth2, ensure the IAM policy contains `urn:v1:eu:resource:dnsZone:*`. An existing IAM policy may be amended using the `PUT /iam/policy/{policyId}` endpoint on the OVH API.
+
 ### Proxy support
 
 If your Kubernetes cluster requires a proxy to access the internet, you have the ability to set environment variables to help the webhook. This is done in `values.yaml`.
@@ -334,6 +357,8 @@ environment:
 ### Split Horizon DNS
 
 Please note, using [Split Horizon DNS](https://en.wikipedia.org/wiki/Split-horizon_DNS) is unsupported. Use at your own risks.
+
+If your DNS resolver hides the SOA record of the zone for your domain, cert-manager cannot resolve it. In that case, set `resolutionMethod` of the issuer to `apiOnly` or to `apiThenDns`, and the webhook reads the zone from the OVH API instead.
 
 If you plan to use cert-manager to generate certificates for domains served via split DNS you need to ensure that your DNS server returns correct SOA record for your domain. Otherwise the certificate generation will fail with following error message:
 
@@ -404,7 +429,7 @@ helm uninstall --namespace cert-manager cm-webhook-ovh
 
 ## Maintainers
 
-| Name | Email | Url |
+| Name | Email | URL |
 | ---- | ------ | --- |
 | Aurélien Requiem |  | <https://github.com/aureq> |
 
