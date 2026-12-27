@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.21-alpha.2
+
+### Dependencies
+
+- ⏩ upgrade github.com/cert-manager/cert-manager to v1.22.0
+- ⏩ upgrade k8s.io/api to v0.37.4
+- ⏩ upgrade k8s.io/apiextensions-apiserver to v0.37.4
+- ⏩ upgrade k8s.io/apimachinery to v0.37.4
+- ⏩ upgrade k8s.io/client-go to v0.37.4
+
 ## 0.9.21-alpha.1
 
 ⭐ If you are using this project, please consider supporting it by starring the repository. It helps me a lot to keep maintaining and improving this project. Thank you!
