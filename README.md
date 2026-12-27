@@ -9,6 +9,7 @@ This is a webhook solver for [OVH](http://www.ovh.com) DNS. In short, if your do
 ## Features
 
 - Solve DNS01 challenges using OVH DNS servers.
+- Resolve the OVH DNS zone with DNS queries, with the OVH API, or with the API and a DNS fallback (`resolutionMethod`) ([doc](/charts/cert-manager-webhook-ovh#dns-zone-resolution)).
 - Support both multiple Cert Manager `ClusterIssuer` and `Issuer`.
 - Support both application based and OAuth2 based authentication.
 - Store OVH credentials in a secret per issuer, or use secret references.

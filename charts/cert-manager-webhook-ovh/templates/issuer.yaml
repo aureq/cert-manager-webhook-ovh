@@ -42,6 +42,7 @@ spec:
           config:
             endpoint: {{ .ovhEndpointName | quote }}
             authenticationMethod: {{ .ovhAuthenticationMethod | quote }}
+            resolutionMethod: {{ .resolutionMethod | default "dnsOnly" | quote }}{{/* An issuer created before this option gets the DNS resolution of cert-manager */}}
             {{- if eq (include "cert-manager-webhook-ovh.isOvhAuthenticationAvail" .) "true" }}{{- /* direct authentication */ -}}
             {{- if eq .ovhAuthenticationMethod "application" }}
             applicationKeyRef:

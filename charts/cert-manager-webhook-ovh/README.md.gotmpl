@@ -54,6 +54,7 @@ Obtaining API keys from your OVH account (in which your DNS zones are hosted) wi
       - `PUT /domain/zone/*`
       - `POST /domain/zone/*`
       - `DELETE /domain/zone/*`
+      - `GET /domain/zone` (only needed when `resolutionMethod` is `apiOnly` or `apiThenDns`, see [DNS zone resolution](#dns-zone-resolution))
     - Restrict IPs: Leave blank or restrict as you need.
 
 Take note of the `ApplicationKey`, `ApplicationSecret` and `ConsumerKey` and save them in a **secure** location.
@@ -62,7 +63,7 @@ Take note of the `ApplicationKey`, `ApplicationSecret` and `ConsumerKey` and sav
 
 In order to use OVH IAM, you need to generate a OAuth2 Client, create a policy and link the policy to the client.
 
-The following instructions are based on the [official documentation](https://help.ovhcloud.com/csm/en-manage-service-account?id=kb_article_view&sysparm_article=KB0059343).
+The following instructions are based on the [official documentation](https://docs.ovhcloud.com/en/guides/manage-and-operate/api/manage-service-account).
 
 With the OVHcloud API:
 
@@ -123,11 +124,11 @@ Now, you can create the policy to grant permissions on your domain to your servi
 
 With the OVHcloud API:
 
-1. In the top left corner, select `v2` and then select `/iam` API
+1. In the top left corner, select `v2 (Revision 2025-01)` (or above) and then select `/iam` API
 2. Search for `POST /iam/policy` [↗️](https://api.ovh.com/console/?section=%2Fiam&branch=v2#post-/iam/policy)
 3. Create a new IAM policy with the following request body. Adjust the `urn` to restrict the policy to one or more specifc domains and click `Execute`.
 
-    ```json
+    ```jsonc
     {
       "description": "Allow cert-manager of create and manage DNS records",
       "identities": [
@@ -153,13 +154,13 @@ With the OVHcloud API:
           }
         ]
       },
-      "resources": [
-        {
-            "urn": "urn:v1:eu:resource:dnsZone:*", // ⚠️ all domains
-            "urn": "urn:v1:eu:resource:dnsZone:example.net", // restrict the policy to "example.net"
-            "urn": "urn:v1:eu:resource:dnsZone:example2.net", // restrict the policy to "example2.net"
-        }
-      ]
+      "resources": [{
+        "urn": "urn:v1:eu:resource:dnsZone:*", // ⚠️ all domains - required when "resolutionMethod" is set to "apiOnly" or "apiThenDns"
+      },{
+        "urn": "urn:v1:eu:resource:dnsZone:example.net", // restrict the policy to "example.net"
+      },{
+        "urn": "urn:v1:eu:resource:dnsZone:example2.net", // restrict the policy to "example2.net"
+      }]
     }
     ```
 
@@ -239,6 +240,27 @@ data:
   applicationConsumerKey: YUNvbnN1bWVyS2V5          # aConsumerKey
 ```
 
+### DNS zone resolution
+
+Before the webhook can create the `TXT` record for the `DNS01` challenge, it needs the correct OVH DNS zone for that domain. Set `resolutionMethod` on a given issuer to indicate how the zone is resolved.
+
+- `dnsOnly` (default): use the zone cert-manager resolved using the `SOA` record. When that answer is wrong or missing, the challenge fails.
+- `apiOnly`: query the `GET /domain/zone` endpoint on the OVH API, then use the longest zone of your account that matches the challenge name. When the API gives no matching zone, the challenge fails.
+- `apiThenDns`: call the OVH API first and if that fails or didn't find a matching zone, then use the zone cert-manager resolved instead.
+
+When you leave `resolutionMethod` unset, the chart renders `dnsOnly`, as in the releases before this option.
+
+```yaml
+issuers:
+  - name: letsencrypt-prod
+    # ...
+    resolutionMethod: apiThenDns
+```
+
+For the API resolution to work correctly, your credentials must have the necessary permissions to list the DNS zones in your OVH account. Grant `GET /domain/zone` to your credentials, in addition to the `GET /domain/zone/*` rule. When the webhook logs `OVH API call failed: GET /domain/zone` with an HTTP 403 error, it indicates that the required permission is missing.
+
+Similarly with OAuth2, ensure the IAM policy contains `urn:v1:eu:resource:dnsZone:*`. An existing IAM policy may be amended using the `PUT /iam/policy/{policyId}` endpoint on the OVH API.
+
 ### Proxy support
 
 If your Kubernetes cluster requires a proxy to access the internet, you have the ability to set environment variables to help the webhook. This is done in `values.yaml`.
@@ -256,6 +278,8 @@ environment:
 ### Split Horizon DNS
 
 Please note, using [Split Horizon DNS](https://en.wikipedia.org/wiki/Split-horizon_DNS) is unsupported. Use at your own risks.
+
+If your DNS resolver hides the SOA record of the zone for your domain, cert-manager cannot resolve it. In that case, set `resolutionMethod` of the issuer to `apiOnly` or to `apiThenDns`, and the webhook reads the zone from the OVH API instead.
 
 If you plan to use cert-manager to generate certificates for domains served via split DNS you need to ensure that your DNS server returns correct SOA record for your domain. Otherwise the certificate generation will fail with following error message:
 

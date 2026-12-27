@@ -220,6 +220,18 @@ issuers:
     ovhEndpointName: ovh-eu
 
     # @schema
+    # enum: ['dnsOnly', 'apiOnly', 'apiThenDns', '', null]
+    # default: dnsOnly
+    # @schema
+    # -- How the webhook finds the OVH DNS zone that holds the challenge record. 3 options:
+    # - `dnsOnly` (default): use the zone cert-manager resolved using the `SOA` record. When that answer is wrong or missing, the challenge fails.
+    # - `apiOnly`: query the `GET /domain/zone` endpoint on the OVH API, then use the longest zone of your account that matches the challenge name. When the API gives no matching zone, the challenge fails.
+    # - `apiThenDns`: call the OVH API first and if that fails or didn't find a matching zone, then use the zone cert-manager resolved instead.
+    # Defaults to `dnsOnly` when unspecified.
+    # `apiOnly` and `apiThenDns` need credentials allowed to read the DNS zone list, see the chart documentation.
+    resolutionMethod: dnsOnly
+
+    # @schema
     # required: true
     # enum: ['application', 'oauth2']
     # @schema

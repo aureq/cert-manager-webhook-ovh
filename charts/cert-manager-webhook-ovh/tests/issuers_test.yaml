@@ -63,6 +63,9 @@ tests:
       - equal:
           path: spec.acme.solvers[0].dns01.webhook.config.authenticationMethod
           value: application
+      - equal:
+          path: spec.acme.solvers[0].dns01.webhook.config.resolutionMethod
+          value: dnsOnly
       - notExists:
           path: spec.acme.solvers[0].dns01.webhook.config.applicationKeyRef
         not: true
@@ -156,6 +159,9 @@ tests:
       - equal:
           path: spec.acme.solvers[0].dns01.webhook.config.authenticationMethod
           value: oauth2
+      - equal:
+          path: spec.acme.solvers[0].dns01.webhook.config.resolutionMethod
+          value: apiOnly
       - notExists:
           path: spec.acme.solvers[0].dns01.webhook.config.applicationKeyRef
       - notExists:
@@ -224,6 +230,10 @@ tests:
       - equal:
           path: spec.acme.solvers[0].dns01.webhook.config.authenticationMethod
           value: oauth2
+      # `resolutionMethod` is absent from the values, so the chart renders dnsOnly.
+      - equal:
+          path: spec.acme.solvers[0].dns01.webhook.config.resolutionMethod
+          value: dnsOnly
       - notExists:
           path: spec.acme.solvers[0].dns01.webhook.config.applicationKeyRef
       - notExists:
@@ -294,6 +304,9 @@ tests:
       - equal:
           path: spec.acme.solvers[0].dns01.webhook.config.authenticationMethod
           value: application
+      - equal:
+          path: spec.acme.solvers[0].dns01.webhook.config.resolutionMethod
+          value: apiThenDns
       - exists:
           path: spec.acme.solvers[0].dns01.webhook.config.applicationKeyRef
       - exists:
@@ -371,6 +384,10 @@ tests:
       - equal:
           path: spec.acme.solvers[0].dns01.webhook.config.authenticationMethod
           value: application
+      # `resolutionMethod` is absent from the values, so the chart renders dnsOnly.
+      - equal:
+          path: spec.acme.solvers[0].dns01.webhook.config.resolutionMethod
+          value: dnsOnly
       - notExists:
           path: spec.acme.solvers[0].dns01.webhook.config.applicationKeyRef
         not: true
@@ -457,3 +474,32 @@ tests:
       - equal:
           path: data.oauth2ClientSecret
           value: b2NsaWVudHNlY3JldC0wMTIzNDU2Nzg5YWJjZGVm
+
+---
+suite: Testing `issuers[].resolutionMethod` in `issuer.yaml`
+templates:
+  - issuer.yaml
+chart:
+  version: 1.0.0
+  appVersion: 1.0.0
+tests:
+  - it: Render `dnsOnly` when `resolutionMethod` is empty
+    set:
+      groupName: acme.helm.unittest.example
+      issuers:
+        - name: empty-resolution-method
+          create: true
+          kind: ClusterIssuer
+          acmeServerUrl: https://acme-v02.api.letsencrypt.org/directory
+          email: tls-manager@example.net
+          ovhEndpointName: ovh-eu
+          resolutionMethod: ''
+          ovhAuthenticationMethod: application
+          ovhAuthentication:
+            applicationKey: 'appkey-0123456789abcdef'
+            applicationSecret: 'appsecret-0123456789abcdef'
+            applicationConsumerKey: 'appconsumerkey-0123456789abcdef'
+    asserts:
+      - equal:
+          path: spec.acme.solvers[0].dns01.webhook.config.resolutionMethod
+          value: dnsOnly

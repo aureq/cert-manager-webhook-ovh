@@ -59,6 +59,7 @@ type ovhDNSProviderSolver struct {
 type ovhDNSProviderConfig struct {
 	Endpoint                  string                   `json:"endpoint"`
 	AuthenticationMethod      string                   `json:"authenticationMethod"`
+	ResolutionMethod          string                   `json:"resolutionMethod"`
 	ApplicationKeyRef         corev1.SecretKeySelector `json:"applicationKeyRef"`
 	ApplicationSecretRef      corev1.SecretKeySelector `json:"applicationSecretRef"`
 	ApplicationConsumerKeyRef corev1.SecretKeySelector `json:"applicationConsumerKeyRef"`
@@ -132,6 +133,18 @@ func (s *ovhDNSProviderSolver) waitAfterResolverAPIError(domain string, subDomai
 	time.Sleep(s.resolverAPIErrorDelay)
 }
 
+// resolveFailureNames returns the domain and subdomain to log when
+// `resolveZone` fails. cert-manager can resolve an empty zone when the DNS
+// server hides it. In that case the name the webhook looked for in the OVH
+// API zone list takes the place of the domain.
+func resolveFailureNames(ch *v1alpha1.ChallengeRequest) (string, string) {
+	domain := util.UnFqdn(ch.ResolvedZone)
+	if domain == "" {
+		domain = zoneLookupName(ch)
+	}
+	return domain, getSubDomain(domain, ch.ResolvedFQDN)
+}
+
 // Name is used as the name for this DNS solver when referencing it on the ACME
 // Issuer resource.
 // This should be unique **within the group name**, i.e. you can have two
@@ -149,12 +162,26 @@ func (s *ovhDNSProviderSolver) Name() string {
 // solver has correctly configured the DNS provider.
 func (s *ovhDNSProviderSolver) Present(ch *v1alpha1.ChallengeRequest) error {
 	log.V(logf.DebugLevel).Info("Entering Present() function")
-	ovhClient, err := s.ovhClient(ch)
+	ovhClient, cfg, err := s.ovhClient(ch)
 	if err != nil {
 		log.V(logf.ErrorLevel).Error(err, "Failed to create OVH client")
 		return err
 	}
-	domain := util.UnFqdn(ch.ResolvedZone)
+
+	domain, err := s.resolveZone(ovhClient, &cfg, ch)
+	if err != nil {
+		log.V(logf.ErrorLevel).Error(err, "Failed to resolve the DNS zone of the challenge", "dnsName", ch.DNSName, "resolvedZone", ch.ResolvedZone, "resolutionMethod", cfg.ResolutionMethod)
+		// A failed OVH API call can be a rate limit or an invalid credential.
+		// Pause before cert-manager retries to prevent error log storm.
+		// A rejected configuration or a missing zone match is not an API failure,
+		// so those errors go back to cert-manager without delay.
+		if isOVHAPIError(err) {
+			failDomain, failSubDomain := resolveFailureNames(ch)
+			s.waitAfterResolverAPIError(failDomain, failSubDomain)
+		}
+		return err
+	}
+
 	subDomain := getSubDomain(domain, ch.ResolvedFQDN)
 	target := ch.Key
 
@@ -178,13 +205,26 @@ func (s *ovhDNSProviderSolver) Present(ch *v1alpha1.ChallengeRequest) error {
 func (s *ovhDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 	log.V(logf.DebugLevel).Info("Entering CleanUp() function")
 
-	ovhClient, err := s.ovhClient(ch)
+	ovhClient, cfg, err := s.ovhClient(ch)
 	if err != nil {
 		log.V(logf.ErrorLevel).Error(err, "Failed to create OVH client")
 		return err
 	}
 
-	domain := util.UnFqdn(ch.ResolvedZone)
+	domain, err := s.resolveZone(ovhClient, &cfg, ch)
+	if err != nil {
+		log.V(logf.ErrorLevel).Error(err, "Failed to resolve the DNS zone of the challenge", "dnsName", ch.DNSName, "resolvedZone", ch.ResolvedZone, "resolutionMethod", cfg.ResolutionMethod)
+		// A failed OVH API call can be a rate limit or an invalid credential.
+		// Pause before cert-manager retries to prevent error log storm.
+		// A rejected configuration or a missing zone match is not an API failure,
+		// so those errors go back to cert-manager without delay.
+		if isOVHAPIError(err) {
+			failDomain, failSubDomain := resolveFailureNames(ch)
+			s.waitAfterResolverAPIError(failDomain, failSubDomain)
+		}
+		return err
+	}
+
 	subDomain := getSubDomain(domain, ch.ResolvedFQDN)
 	target := ch.Key
 

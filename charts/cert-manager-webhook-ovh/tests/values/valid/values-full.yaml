@@ -28,6 +28,7 @@ issuers:
         key: ''
 
     ovhEndpointName: ovh-eu
+    resolutionMethod: dnsOnly
 
     ovhAuthenticationMethod: application
 
@@ -72,6 +73,7 @@ issuers:
         name: eab-key-secret
         key: eabKey
     ovhEndpointName: ovh-eu
+    resolutionMethod: apiOnly
     ovhAuthenticationMethod: oauth2
 
     ovhAuthentication:
@@ -156,6 +158,7 @@ issuers:
         name: eab-key-secret
         key: eabKey
     ovhEndpointName: ovh-eu
+    resolutionMethod: apiThenDns
     ovhAuthenticationMethod: application
 
     ovhAuthentication:
@@ -198,6 +201,7 @@ issuers:
         name: eab-key-secret
         key: eabKey
     ovhEndpointName: ovh-eu
+    resolutionMethod: apiThenDns
     ovhAuthenticationMethod: application
 
     ovhAuthentication:

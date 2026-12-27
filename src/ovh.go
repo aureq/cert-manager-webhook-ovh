@@ -30,6 +30,11 @@ func (s *ovhDNSProviderSolver) validateProviderConfig(cfg *ovhDNSProviderConfig,
 		log.V(logf.ErrorLevel).Error(err, "No endpoint provided in OVH config")
 		return err
 	}
+	// Reject an unknown resolution method here, so the error reaches cert-manager
+	// before the webhook makes any OVH API call.
+	if _, err := parseResolutionMethod(cfg.ResolutionMethod); err != nil {
+		return err
+	}
 	switch cfg.AuthenticationMethod {
 	case "application":
 		if cfg.ApplicationKeyRef.Name == "" {
@@ -69,7 +74,7 @@ func (s *ovhDNSProviderSolver) validateProviderConfig(cfg *ovhDNSProviderConfig,
 	return nil
 }
 
-// ovhClientApplication creates an OVH client using Application credentials.
+// `ovhClientApplication` creates an OVH client using Application credentials.
 // These credentials consist of an Application Key, Application Secret, and
 // Consumer Key, which are used to authenticate API requests.
 func (s *ovhDNSProviderSolver) ovhClientApplication(ch *v1alpha1.ChallengeRequest, cfg *ovhDNSProviderConfig) (*ovh.Client, error) {
@@ -98,7 +103,7 @@ func (s *ovhDNSProviderSolver) ovhClientApplication(ch *v1alpha1.ChallengeReques
 	return client, err
 }
 
-// ovhClientOAuth2 creates an OVH client using OAuth2 credentials.
+// `ovhClientOAuth2` creates an OVH client using OAuth2 credentials.
 // These credentials consist of a Client ID and Client Secret, which are used
 // to authenticate API requests.
 func (s *ovhDNSProviderSolver) ovhClientOAuth2(ch *v1alpha1.ChallengeRequest, cfg *ovhDNSProviderConfig) (*ovh.Client, error) {
@@ -121,12 +126,13 @@ func (s *ovhDNSProviderSolver) ovhClientOAuth2(ch *v1alpha1.ChallengeRequest, cf
 	return client, err
 }
 
-// ovhClient creates and returns an OVH client based on the provided configuration.
-func (s *ovhDNSProviderSolver) ovhClient(ch *v1alpha1.ChallengeRequest) (*ovh.Client, error) {
+// `ovhClient` creates and returns an OVH client based on the provided configuration.
+// It also returns the decoded configuration, so a caller doesn't decode it twice.
+func (s *ovhDNSProviderSolver) ovhClient(ch *v1alpha1.ChallengeRequest) (*ovh.Client, ovhDNSProviderConfig, error) {
 	log.V(logf.DebugLevel).Info("Entering ovhClient() function")
 	cfg, err := loadConfig(ch.Config)
 	if err != nil {
-		return nil, err
+		return nil, cfg, err
 	}
 
 	log.V(logf.DebugLevel).Info("Resource namespace", "namespace", ch.ResourceNamespace)
@@ -134,23 +140,25 @@ func (s *ovhDNSProviderSolver) ovhClient(ch *v1alpha1.ChallengeRequest) (*ovh.Cl
 	err = s.validateProviderConfig(&cfg, ch.AllowAmbientCredentials)
 	if err != nil {
 		log.V(logf.ErrorLevel).Error(err, "Failed to validate OVH config")
-		return nil, err
+		return nil, cfg, err
 	}
 
 	switch cfg.AuthenticationMethod {
 	case "application":
 		log.V(logf.DebugLevel).Info("Exiting ovhClient() function", "method", cfg.AuthenticationMethod)
-		return s.ovhClientApplication(ch, &cfg)
+		client, err := s.ovhClientApplication(ch, &cfg)
+		return client, cfg, err
 	case "oauth2":
 		log.V(logf.DebugLevel).Info("Exiting ovhClient() function", "method", cfg.AuthenticationMethod)
-		return s.ovhClientOAuth2(ch, &cfg)
+		client, err := s.ovhClientOAuth2(ch, &cfg)
+		return client, cfg, err
 	default:
 		log.V(logf.DebugLevel).Info("Exiting ovhClient() function", "method", cfg.AuthenticationMethod)
-		return nil, fmt.Errorf("invalid value for authentication method, allowed values: 'application', 'oauth2'")
+		return nil, cfg, fmt.Errorf("invalid value for authentication method, allowed values: 'application', 'oauth2'")
 	}
 }
 
-// getSubDomain extracts the subdomain from the fully qualified domain name (FQDN)
+// `getSubDomain` extracts the subdomain from the fully qualified domain name (FQDN)
 // by removing the main domain part. If the main domain is not found in the FQDN,
 // it returns the FQDN without the trailing dot.
 func getSubDomain(domain, fqdn string) string {
@@ -178,7 +186,7 @@ func getSubDomain(domain, fqdn string) string {
 	return fqdn
 }
 
-// addTXTRecord adds a TXT record to the OVH DNS zone for the specified domain and subdomain.
+// `addTXTRecord` adds a TXT record to the OVH DNS zone for the specified domain and subdomain.
 func addTXTRecord(ovhClient *ovh.Client, domain, subDomain, target string) error {
 	log.V(logf.DebugLevel).Info("Entering addTXTRecord() function", "domain", domain, "subdomain", subDomain, "target", target)
 
@@ -203,6 +211,7 @@ func addTXTRecord(ovhClient *ovh.Client, domain, subDomain, target string) error
 	return nil
 }
 
+// `removeTXTRecord` removes a TXT record from the OVH DNS zone for the specified domain and subdomain.
 func removeTXTRecord(ovhClient *ovh.Client, domain, subDomain, target string) error {
 	log.V(logf.DebugLevel).Info("Entering removeTXTRecord() function", "domain", domain, "subdomain", subDomain, "target", target)
 
@@ -240,7 +249,196 @@ func removeTXTRecord(ovhClient *ovh.Client, domain, subDomain, target string) er
 	return nil
 }
 
-// validateZone checks if the DNS zone for the given domain is deployed in OVH.
+// A `ResolutionMethod` tells the webhook how to find the OVH DNS zone of a challenge.
+type ResolutionMethod string
+
+const (
+	// `resolutionMethodDNSOnly` uses the zone that cert-manager resolved with DNS
+	// queries. This is the historic behaviour of the webhook.
+	resolutionMethodDNSOnly ResolutionMethod = "dnsOnly"
+	// `resolutionMethodAPIOnly` uses the DNS zone list of the OVH API.
+	resolutionMethodAPIOnly ResolutionMethod = "apiOnly"
+	// `resolutionMethodAPIThenDNS` uses the OVH API, and falls back to the zone
+	// that cert-manager resolved when the API gives no answer.
+	resolutionMethodAPIThenDNS ResolutionMethod = "apiThenDns"
+	// `defaultResolutionMethod` applies when an issuer sets no resolutionMethod.
+	defaultResolutionMethod = resolutionMethodDNSOnly
+)
+
+// `parseResolutionMethod` turns the resolutionMethod value of an issuer into a
+// ResolutionMethod. An empty value gives dnsOnly, so an issuer written before
+// this option existed keeps behaving as before. Any other unknown value is an
+// error, because a typo would silently change how the DNS zone is resolved.
+func parseResolutionMethod(method string) (ResolutionMethod, error) {
+	if method == "" {
+		return defaultResolutionMethod, nil
+	}
+
+	switch ResolutionMethod(method) {
+	case resolutionMethodDNSOnly, resolutionMethodAPIOnly, resolutionMethodAPIThenDNS:
+		return ResolutionMethod(method), nil
+	default:
+		// The callers log this error, so it stays quiet here.
+		return "", errors.New("invalid value for resolution method, allowed values: 'dnsOnly', 'apiOnly' and 'apiThenDns'")
+	}
+}
+
+// `zoneLookupName` returns the name to look for in the DNS zone list of the OVH
+// API. ResolvedFQDN already follows the CNAME records of the challenge, so it
+// gives the zone the TXT record belongs to. DNSName is there as a fallback for
+// a request without a resolved FQDN.
+func zoneLookupName(ch *v1alpha1.ChallengeRequest) string {
+	if ch.ResolvedFQDN != "" {
+		return util.UnFqdn(ch.ResolvedFQDN)
+	}
+	return util.UnFqdn(ch.DNSName)
+}
+
+// `resolveZone` returns the OVH DNS zone that holds the TXT record of a challenge.
+// The `resolutionMethod` of the issuer selects the source of the zone:
+//   - dnsOnly: the zone resolved by cert-manager using DNS SOA query.
+//   - apiOnly: the zone read only from the OVH API.
+//   - apiThenDns: the zone read from the OVH API, or the zone resolved by
+//     cert-manager when the API call fails.
+//
+// The zone of an unknown method is rejected here too, because ambient
+// credentials skip the provider config validation.
+func (s *ovhDNSProviderSolver) resolveZone(ovhClient *ovh.Client, cfg *ovhDNSProviderConfig, ch *v1alpha1.ChallengeRequest) (string, error) {
+	log.V(logf.DebugLevel).Info("Entering resolveZone() function", "dnsName", ch.DNSName, "resolvedZone", ch.ResolvedZone, "resolutionMethod", cfg.ResolutionMethod)
+
+	method, err := parseResolutionMethod(cfg.ResolutionMethod)
+	if err != nil {
+		return "", err
+	}
+
+	dnsZone := util.UnFqdn(ch.ResolvedZone)
+
+	switch method {
+	case resolutionMethodAPIOnly:
+		zone, err := zoneFromAPI(ovhClient, zoneLookupName(ch))
+		if err != nil {
+			log.V(logf.ErrorLevel).Error(err, "Failed to resolve the DNS zone with the OVH API", "dnsName", ch.DNSName)
+			return "", err
+		}
+		log.V(logf.DebugLevel).Info("Exiting resolveZone() function", "zone", zone, "resolutionMethod", method)
+		return zone, nil
+
+	case resolutionMethodAPIThenDNS:
+		zone, err := zoneFromAPI(ovhClient, zoneLookupName(ch))
+		if err == nil {
+			log.V(logf.DebugLevel).Info("Exiting resolveZone() function", "zone", zone, "resolutionMethod", method)
+			return zone, nil
+		}
+		if dnsZone == "" {
+			// cert-manager gave no zone either, so there is nothing to fall back on.
+			log.V(logf.ErrorLevel).Error(err, "Failed to resolve the DNS zone, and no DNS zone was resolved by cert-manager", "dnsName", ch.DNSName)
+			return "", err
+		}
+		log.V(logf.WarnLevel).Info("Falling back to the DNS zone resolved by cert-manager", "dnsName", ch.DNSName, "zone", dnsZone, "error", err.Error())
+		log.V(logf.DebugLevel).Info("Exiting resolveZone() function", "zone", dnsZone, "resolutionMethod", method)
+		return dnsZone, nil
+
+	default:
+		// dnsOnly, the historic behaviour, and the method an unset option gives.
+		log.V(logf.DebugLevel).Info("Exiting resolveZone() function", "zone", dnsZone, "resolutionMethod", resolutionMethodDNSOnly)
+		return dnsZone, nil
+	}
+}
+
+// `ovhAPIError` marks an error that comes from a failed OVH API call. The
+// webhook waits before it returns this error to cert-manager, so an invalid
+// credential or a rate limit does not turn into a storm of fast retries.
+// Errors that come from the configuration, or from a zone list without a
+// match, stay unwrapped, because a wait does not help those cases.
+type ovhAPIError struct {
+	err error
+}
+
+func (e ovhAPIError) Error() string {
+	return e.err.Error()
+}
+
+func (e ovhAPIError) Unwrap() error {
+	return e.err
+}
+
+// `newOVHAPIError` wraps a failed OVH API call in an ovhAPIError.
+func newOVHAPIError(format string, args ...interface{}) error {
+	return ovhAPIError{fmt.Errorf(format, args...)}
+}
+
+// `isOVHAPIError` reports whether err comes from a failed OVH API call, even
+// when a caller wrapped it further.
+func isOVHAPIError(err error) bool {
+	var apiErr ovhAPIError
+	return errors.As(err, &apiErr)
+}
+
+// `listZones` retrieves the DNS zones of the authenticated OVH account.
+func listZones(ovhClient *ovh.Client) ([]string, error) {
+	log.V(logf.DebugLevel).Info("Entering listZones() function")
+
+	url := "/domain/zone"
+	zones := []string{}
+	err := ovhClient.Get(url, &zones)
+	if err != nil {
+		log.V(logf.ErrorLevel).Error(err, "Failed to list DNS zones", "url", url)
+		return nil, newOVHAPIError("OVH API call failed: GET %s - %v", url, err)
+	}
+
+	log.V(logf.DebugLevel).Info("Exiting listZones() function", "zoneCount", len(zones))
+	return zones, nil
+}
+
+// `zoneFromAPI` returns the DNS zone of the OVH account that contains name.
+func zoneFromAPI(ovhClient *ovh.Client, name string) (string, error) {
+	log.V(logf.DebugLevel).Info("Entering zoneFromAPI() function", "name", name)
+
+	zones, err := listZones(ovhClient)
+	if err != nil {
+		return "", err
+	}
+
+	zone := longestZone(zones, name)
+	if zone == "" {
+		err := fmt.Errorf("no OVH DNS zone found for %q", name)
+		log.V(logf.ErrorLevel).Error(err, "No OVH DNS zone found for name", "name", name, "zoneCount", len(zones))
+		return "", err
+	}
+
+	log.V(logf.DebugLevel).Info("Exiting zoneFromAPI() function", "name", name, "zone", zone)
+	return zone, nil
+}
+
+// `longestZone` returns the longest zone of the list that contains name. A zone
+// contains name when both are equal, or when name ends with a dot followed by
+// the zone. The longest match wins because it is the most specific zone, and
+// the only one that holds the record of the challenge.
+//
+// A returned zone is always a suffix of name. An unexpected value in the API
+// answer therefore cannot end up in the path of a later OVH API call.
+// An empty name, an empty list, and a list with no match all give an empty result.
+func longestZone(zones []string, name string) string {
+	if name == "" {
+		return "" // Nothing to match against, so no zone can be selected.
+	}
+
+	match := ""
+	for _, zone := range zones {
+		zone = util.UnFqdn(zone)
+		// A zone shorter than the current match cannot be more specific.
+		if zone == "" || len(zone) <= len(match) {
+			continue
+		}
+		if name == zone || strings.HasSuffix(name, "."+zone) {
+			match = zone
+		}
+	}
+
+	return match
+}
+
+// `validateZone` checks if the DNS zone for the given domain is deployed in OVH.
 func validateZone(ovhClient *ovh.Client, domain string) error {
 	log.V(logf.DebugLevel).Info("Entering validateZone() function", "domain", domain)
 
@@ -261,7 +459,7 @@ func validateZone(ovhClient *ovh.Client, domain string) error {
 	return nil
 }
 
-// listRecords retrieves the IDs of DNS records for the specified domain, field type, and subdomain.
+// `listRecords` retrieves the IDs of DNS records for the specified domain, field type, and subdomain.
 func listRecords(ovhClient *ovh.Client, domain, fieldType, subDomain string) ([]int64, error) {
 	log.V(logf.DebugLevel).Info("Entering listRecords() function", "domain", domain, "fieldType", fieldType, "subDomain", subDomain)
 
@@ -277,7 +475,7 @@ func listRecords(ovhClient *ovh.Client, domain, fieldType, subDomain string) ([]
 	return ids, nil
 }
 
-// getRecord retrieves the details of a DNS record for the specified domain and record ID.
+// `getRecord` retrieves the details of a DNS record for the specified domain and record ID.
 func getRecord(ovhClient *ovh.Client, domain string, id int64) (*ovhZoneRecord, error) {
 	log.V(logf.DebugLevel).Info("Entering getRecord() function", "domain", domain, "recordID", id)
 
@@ -293,6 +491,7 @@ func getRecord(ovhClient *ovh.Client, domain string, id int64) (*ovhZoneRecord, 
 	return &record, nil
 }
 
+// `deleteRecord` deletes a DNS record for the specified domain and record ID.
 func deleteRecord(ovhClient *ovh.Client, domain string, id int64) error {
 	log.V(logf.DebugLevel).Info("Entering deleteRecord() function", "domain", domain, "recordID", id)
 
@@ -307,6 +506,7 @@ func deleteRecord(ovhClient *ovh.Client, domain string, id int64) error {
 	return nil
 }
 
+// `createRecord` creates a DNS record for the specified domain, field type, subdomain, and target.
 func createRecord(ovhClient *ovh.Client, domain, fieldType, subDomain, target string) (*ovhZoneRecord, error) {
 	log.V(logf.DebugLevel).Info("Entering createRecord() function", "domain", domain, "fieldType", fieldType, "subDomain", subDomain, "target", target)
 
@@ -328,6 +528,7 @@ func createRecord(ovhClient *ovh.Client, domain, fieldType, subDomain, target st
 	return &record, nil
 }
 
+// `refreshRecords` refreshes the DNS records for the specified domain.
 func refreshRecords(ovhClient *ovh.Client, domain string) error {
 	log.V(logf.DebugLevel).Info("Entering refreshRecords() function", "domain", domain)
 
