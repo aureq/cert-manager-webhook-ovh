@@ -1,13 +1,55 @@
 # Changelog
 
-## 0.9.21-alpha.2 (unreleased)
+## 0.9.21
+
+⭐ If you are using this project, please consider supporting it by starring the repository. It helps me a lot to keep maintaining and improving this project. Thank you!
+
+### Breaking changes
+
+⚠️ The webhook now waits 10 seconds by default before it returns an OVH API error back to cert-manager. This prevents request storms, log floods and high CPU usage when the OVH API is failing or credentials are invalid. Use the `resolverApiErrorDelay` chart value to change this delay. The delay minimum is `1s`.
+
+### Important notes
+
+ℹ️ when using `apiOnly` or `apiThenDns` for the `resolutionMethod` option, the issuer credentials must be able to list the DNS zones of your OVH account. Add the `GET /domain/zone` rule to application credentials, or the `urn:v1:eu:resource:dnsZone:*` resource to the OAuth2 IAM policy. Without it, the OVH API will return HTTP 403.
+
+When `resolutionMethod` is unset, it defaults to `dnsOnly` which is the default method for finding the OVH DNS zone.
+
+See [DNS zone resolution](https://aureq.github.io/cert-manager-webhook-ovh/#dns-zone-resolution).
+
+### Major features
+
+- 🎉 Add the `resolutionMethod` issuer option to select how the webhook finds the OVH DNS zone of a challenge. `dnsOnly` is the default method and is the current behavior. Use `apiOnly` or `apiThenDns` to issue certificates when your DNS resolver hides the `SOA` record for the zone or returns a wrong one ([doc](https://aureq.github.io/cert-manager-webhook-ovh/#dns-zone-resolution)):
+  - `dnsOnly` (default): use the zone that cert-manager resolved with the `SOA` record, as in previous releases
+  - `apiOnly`: use the longest zone of your OVH account that matches the challenge name, and fail when no zone matches
+  - `apiThenDns`: try the OVH API first, then fall back to the zone that cert-manager resolved
 
 ### Noteworthy changes
 
+- 🌿 Add the `issuers[].resolutionMethod` chart value (default `dnsOnly`), and render `dnsOnly` in the issuer config when the value is empty or unset
+- 🌿 Apply the `resolverApiErrorDelay` wait only when the zone resolution fails on an OVH API call, and return an invalid `resolutionMethod` or a zone list without a match to cert-manager at once
+- 🌿 Wait before `Present()` and `CleanUp()` return an OVH API error, to slow down cert-manager retries and prevent request storms, log floods and high CPU usage (for example with invalid OVH credentials)
+- 🌿 Add the `RESOLVER_API_ERROR_DELAY` environment variable to set this delay as a number of seconds or a Go duration such as `1m30s` (default `10s`, minimum `1s`)
+- 🌿 Add the `resolverApiErrorDelay` chart value (default `10s`) and pass it to the webhook as `RESOLVER_API_ERROR_DELAY`
+- 🌿 Validate `resolverApiErrorDelay` in `values.schema.json` and `validator.yaml`, and reject decimal numbers, invalid Go durations and values less than `1s`
+- 🌱 Add Go unit tests for the parsing and validation of `resolutionMethod`, the zone selection, and `Present()` and `CleanUp()` with each method against a fake OVH API that serves any zone
+- 🌱 Add Helm unit tests for the rendering of `resolutionMethod`, including the `dnsOnly` default when the value is empty or unset
+- 🌱 Add Go unit tests for the `RESOLVER_API_ERROR_DELAY` parser and for the delay in `Present()` and `CleanUp()` against a fake OVH API
+- 🌱 Add Helm unit tests for the rendering and validation of `resolverApiErrorDelay`
+- 📝 Document `resolverApiErrorDelay` in the chart `README.md`
 - 📝 Add a permissions validation section to the chart `README.md`, with the `ovhcloud` CLI configuration for application and OAuth2 credentials, and the commands to list the DNS zones and read the records of a zone
+- 📝 Document DNS zone resolution in the chart `README.md`, with the `GET /domain/zone` permission and the IAM resource that `apiOnly` and `apiThenDns` need
+- 📝 Suggest `apiOnly` or `apiThenDns` in the split DNS section of the chart `README.md` when a DNS resolver hides the `SOA` record
+- 📝 Add DNS zone resolution to the feature list in the project `README.md`
+- 📝 Update the link to the OVH service account guide and the name of the IAM API version (`v2 (Revision 2025-01)`) in the chart `README.md`
+- 📝 Add backticks around function names in the Go doc comments of `src/ovh.go`, and add doc comments to `removeTXTRecord()`, `deleteRecord()`, `createRecord()` and `refreshRecords()`
+- ⚙️ Add the release tag and its immutability status to the comment of each pinned action in all workflows
+- ⚙️ Run the `prepare` target first in `make tests`, so the chart `values.schema.json` and `README.md` are regenerated before the tests and lint run
+- ⚙️ Pin the `azure/setup-helm`, `docker/*`, `actions/upload-artifact` and `actions/download-artifact` actions in the release workflow to full commit SHAs
 
 ### Fixes
 
+- 🐛 Correct the `docker/metadata-action` version comment in the release workflow from `v6.5.0` to `v6.2.0`, the tag of the pinned commit
+- 🐛 Fix the IAM policy example in the chart `README.md`, so each `urn` has its own object in `resources` and the code block uses `jsonc` so comments are rendered correctly
 - 🐛 Add the missing `dnsZone:apiovh:get` action to the IAM policy example in the chart `README.md`
 
 ### Dependencies
@@ -19,6 +61,9 @@
 - ⏩ upgrade k8s.io/client-go to v0.37.4
 - ⏩ upgrade Go build image to golang 1.27-alpine3.25 in Dockerfile
 - ⏩ upgrade Alpine base image to 3.25
+- ⏩ upgrade azure/setup-helm to v5.1.0 in the release workflow
+- ⏩ upgrade step-security/harden-runner to v2.23.0 in the release and tests workflows
+- ⏩ upgrade actions/checkout to v7.0.1 in the release and tests workflows
 
 ## 0.9.21-alpha.1
 
