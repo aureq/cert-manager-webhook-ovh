@@ -2,6 +2,14 @@
 
 ## 0.9.21-alpha.2 (unreleased)
 
+### Noteworthy changes
+
+- 📝 Add a permissions validation section to the chart `README.md`, with the `ovhcloud` CLI configuration for application and OAuth2 credentials, and the commands to list the DNS zones and read the records of a zone
+
+### Fixes
+
+- 🐛 Add the missing `dnsZone:apiovh:get` action to the IAM policy example in the chart `README.md`
+
 ### Dependencies
 
 - ⏩ upgrade github.com/cert-manager/cert-manager to v1.22.0
