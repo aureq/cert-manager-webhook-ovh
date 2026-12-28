@@ -10,7 +10,7 @@
 
 # cert-manager-webhook-ovh
 
-![Version: 0.9.21-alpha.1](https://img.shields.io/badge/Version-0.9.21--alpha.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.9.21-alpha.1](https://img.shields.io/badge/AppVersion-0.9.21--alpha.1-informational?style=flat-square)
+![Version: 0.9.21](https://img.shields.io/badge/Version-0.9.21-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.9.21](https://img.shields.io/badge/AppVersion-0.9.21-informational?style=flat-square)
 
 ![OVH Webhook for Cert Manager](https://raw.githubusercontent.com/aureq/cert-manager-webhook-ovh/main/assets/images/cert-manager-webhook-ovh.svg "OVH Webhook for Cert Manager")
 
@@ -137,6 +137,9 @@ With the OVHcloud API:
       "permissions": {
         "allow": [
           {
+            "action": "dnsZone:apiovh:get"
+          },
+          {
             "action": "dnsZone:apiovh:record/create"
           },
           {
@@ -165,6 +168,45 @@ With the OVHcloud API:
 
 4. You may take note of the policy Id in the response to more easily manage it in the future.
 5. You can now use the OAuth2 Client ID and Client Secret on the webhook.
+
+#### Permissions validation
+
+Using the `ovhcloud` CLI, you may validate that the service account has the required permissions to list and read the DNS zones:
+
+**Application credentials configuration**
+
+```ini
+[default]
+endpoint = ovh-eu
+
+[ovh-eu]
+application_key = <OVH_APPLICATION_KEY>
+application_secret = <OVH_APPLICATION_SECRET>
+consumer_key = <OVH_CONSUMER_KEY>
+```
+
+**OAuth2 Client credentials**
+
+```ini
+[default]
+endpoint = ovh-eu
+
+[ovh-eu]
+client_id = <OVH_OAUTH2_CLIENT_ID>
+client_secret = <OVH_OAUTH2_CLIENT_SECRET>
+```
+
+And save the configuration to a file:
+
+* Linux/macOS: `${HOME}/.ovh.conf`
+* Windows: `%USERPROFILE%\.ovh.conf`
+
+Finally, you can validate the permissions associated to the service account with the following commands:
+
+```bash
+ovhcloud domain-zone list # list all your DNS zones
+ovhcloud domain-zone get <ZONE_NAME> # retrieve all DNS records within the specified zone
+```
 
 ### Helm chart repository
 
